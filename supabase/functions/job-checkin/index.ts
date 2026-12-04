@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { passesTwoFactor } from "./mfa.ts";
 import { loadBrand, emailShell, button, esc, sendBrevo } from "./brand.ts";
 
 // "Ask for an update" on a job (job_checkins).
@@ -37,6 +38,7 @@ Deno.serve(async (req: Request) => {
       const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       const { data } = await admin.auth.getUser(token);
       if (!data?.user) return null;
+      if (!(await passesTwoFactor(token))) return null;
       const { data: me } = await admin.from("profiles").select("id,role,status,full_name,email").eq("id", data.user.id).maybeSingle();
       return me && me.status === "Active" ? me : null;
     };

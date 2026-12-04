@@ -25,6 +25,8 @@ const genOtp = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))
 // someone guessing their way in (and stops the reset emails being used to flood inboxes).
 const MAX_CODES_PER_USER_PER_HOUR = 3;
 const MAX_CODES_PER_IP_PER_HOUR = 10;
+// ilike treats % and _ as wildcards: escape them so an email only ever matches itself (any case).
+const likeExact = (s: string) => s.replace(/[\\%_]/g, "\\$&");
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -41,7 +43,7 @@ Deno.serve(async (req: Request) => {
       const genericOk = { ok: true, message: "If that email has a Pronext account, a code has been sent to it." };
       if (!email || !email.includes("@")) return json(genericOk);
 
-      const { data: profile } = await admin.from("profiles").select("id,email,full_name,status").ilike("email", email).maybeSingle();
+      const { data: profile } = await admin.from("profiles").select("id,email,full_name,status").ilike("email", likeExact(email)).maybeSingle();
       if (!profile || profile.status !== "Active") return json(genericOk);
 
       const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
@@ -93,18 +95,27 @@ Deno.serve(async (req: Request) => {
       if (!email || !otp) return json({ error: "Enter the code that was emailed to you" }, 400);
       if (newPassword.length < 8) return json({ error: "Password must be at least 8 characters" }, 400);
 
-      const { data: row } = await admin.from("password_resets").select("*").ilike("email", email).eq("used", false).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      const { data: row } = await admin.from("password_resets").select("*").ilike("email", likeExact(email)).eq("used", false).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (!row) return json({ error: "Request a new code first" }, 400);
       if (new Date(row.expires_at).getTime() < Date.now()) return json({ error: "That code has expired. Request a new one." }, 400);
       if (row.attempts >= 5) return json({ error: "Too many attempts. Request a new code." }, 400);
-      if (row.otp_code !== otp) {
-        await admin.from("password_resets").update({ attempts: row.attempts + 1 }).eq("id", row.id);
-        return json({ error: "Incorrect code" }, 400);
-      }
+      // Each guess first claims one of the 5 attempts, and only if nobody else claimed it in the
+      // meantime (the count must still be what we read). Guesses sent at the same moment can't all
+      // see the same count and slip past the limit: all but one are turned away unchecked.
+      const { data: claimed } = await admin.from("password_resets").update({ attempts: row.attempts + 1 })
+        .eq("id", row.id).eq("attempts", row.attempts).eq("used", false).select("id").maybeSingle();
+      if (!claimed) return json({ error: "Too many attempts at once. Wait a moment and try again." }, 429);
+      if (row.otp_code !== otp) return json({ error: "Incorrect code" }, 400);
 
+      // Use the code up before changing the password, so it can only ever work once.
+      const { data: usedUp } = await admin.from("password_resets").update({ used: true }).eq("id", row.id).eq("used", false).select("id").maybeSingle();
+      if (!usedUp) return json({ error: "Request a new code first" }, 400);
       const { error: pwErr } = await admin.auth.admin.updateUserById(row.user_id, { password: newPassword });
-      if (pwErr) return json({ error: pwErr.message }, 400);
-      await admin.from("password_resets").update({ used: true }).eq("id", row.id);
+      if (pwErr) {
+        // Not saved (too weak, say): the code still works for another try within its attempts.
+        await admin.from("password_resets").update({ used: false }).eq("id", row.id);
+        return json({ error: pwErr.message }, 400);
+      }
       try { await admin.from("audit_log").insert({ actor_id: row.user_id, action: "password_reset_completed", entity_type: "profile", entity_id: row.user_id, detail: ip ? "from " + ip : null }); } catch (e) { console.error("audit_log insert", String((e as Error)?.message || e)); }
       return json({ ok: true });
     }

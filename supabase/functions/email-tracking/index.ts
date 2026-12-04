@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 import { storeEvents, toRow } from "./events.ts";
 
 // Admin-only: every email the app sent through Brevo in the chosen period, one row per email, with the
@@ -189,6 +190,7 @@ Deno.serve(async (req: Request) => {
     const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     const { data: caller } = await admin.auth.getUser(token);
     if (!caller?.user) return json({ error: "Your session has ended. Sign in again." }, 401);
+    if (!(await passesTwoFactor(token))) return json({ error: MFA_ERROR }, 403);
     const { data: me } = await admin.from("profiles").select("role,status").eq("id", caller.user.id).single();
     if (!me || me.role !== "admin" || me.status !== "Active") return json({ error: "Only admins can see email tracking." }, 403);
 

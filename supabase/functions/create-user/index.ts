@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 import { loadBrand, sendBrevo, emailShell, esc } from "./brand.ts";
 import { welcomeEmail } from "./welcome.ts";
 
@@ -55,6 +56,7 @@ Deno.serve(async (req: Request) => {
     const token = (req.headers.get("Authorization") || "").replace("Bearer ", "");
     const { data: caller } = await admin.auth.getUser(token);
     if (!caller?.user) return json({ error: "Your session has ended. Sign in again." }, 401);
+    if (!(await passesTwoFactor(token))) return json({ error: MFA_ERROR }, 403);
 
     const { data: me } = await admin.from("profiles").select("role,status,full_name").eq("id", caller.user.id).single();
     const body = await req.json().catch(() => ({}));

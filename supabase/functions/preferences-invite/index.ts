@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 import { button, emailShell, esc, loadBrand, sendBrevo, type Brand } from "./brand.ts";
 
 // Job-preference invites. Candidates who already agreed to be kept on file and recommended for
@@ -71,6 +72,7 @@ Deno.serve(async (req: Request) => {
       const jwt = (req.headers.get("Authorization") || "").replace("Bearer ", "");
       const { data: caller } = await admin.auth.getUser(jwt);
       if (!caller?.user) return json({ error: "Not signed in" }, 401);
+      if (!(await passesTwoFactor(jwt))) return json({ error: MFA_ERROR }, 403);
       const { data: p } = await admin.from("profiles").select("id,role,status,full_name,email").eq("id", caller.user.id).single();
       if (!p || p.status !== "Active") return json({ error: "Your account is not active" }, 403);
       if (p.role !== "admin" && p.role !== "recops") return json({ error: "Only Rec Ops or Admins can send these" }, 403);

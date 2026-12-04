@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { passesTwoFactor } from "./mfa.ts";
 import { aiCharge, askAI } from "../sourcing/ai.ts";
 import { fitsToPercent } from "../sourcing/common.ts";
 import { clientContextOf, judge, reviewHead, REVIEW_SYSTEM } from "../sourcing/xray_rules.ts";
@@ -88,7 +89,7 @@ async function handle(req: Request): Promise<Response> {
     } else {
       const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: caller } = await admin.auth.getUser(jwt);
-      const { data: me } = caller?.user ? await admin.from("profiles").select("role,status").eq("id", caller.user.id).single() : { data: null };
+      const { data: me } = caller?.user && (await passesTwoFactor(jwt)) ? await admin.from("profiles").select("role,status").eq("id", caller.user.id).single() : { data: null };
       if (!me || me.role !== "admin" || me.status !== "Active") return json({ error: "Only admins can re-check X-ray people" }, 403);
     }
     const body = await req.json().catch(() => ({}));

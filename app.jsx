@@ -3860,10 +3860,10 @@ function AssistantPanel({ S, badges, pageCtx, updates = [], onUpdatesSeen, onRef
                     <div className="flex items-start gap-2"><Icon size={16} color={C.em} className="shrink-0 mt-0.5" /><div className="min-w-0 flex-1"><div className="text-sm font-medium">{sm.title}</div>{sm.detail && <div className={"text-xs mt-0.5 whitespace-pre-wrap " + (isEmail ? "max-h-60 overflow-y-auto" : "")} style={{ color: C.ink2 }}>{sm.detail}</div>}</div></div>
                     {isEmail && p.state !== "approved" && <label className="flex items-center justify-end gap-1.5 mt-2.5 text-xs cursor-pointer select-none" style={{ color: C.ink2 }} title="Use your agency's email design (logo, colours, footer) instead of a plain email"><input type="checkbox" checked={branded} onChange={(e) => pickBranded(e.target.checked)} style={{ accentColor: C.em }} />Branded design</label>}
                     {isEmail && <div className="flex flex-wrap gap-2 mt-2 justify-end"><IconBtn icon={Copy} label="Copy email" onClick={() => copy((p.input.subject ? "Subject: " + p.input.subject + "\n\n" : "") + (p.input.body || ""))} className="!w-10 !h-10 !rounded-xl" /><a href={gmailComposeUrl(p.input.to, p.input.subject, p.input.body)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium" style={{ border: `1px solid ${C.line}`, color: C.ink }}>Open in Gmail</a>{p.state !== "approved" && <Btn kind="primary" icon={Mail} disabled={p.state === "working"} onClick={() => toDrafts(mi, pi)}>Save to Gmail drafts</Btn>}</div>}
-                    {p.tool === "propose_prospect" && (p.input.message || p.input.linkedin_url) && <div className="flex flex-wrap gap-2 mt-2 justify-end">{p.input.message && <Btn onClick={() => copy(p.input.message)}>Copy message</Btn>}{/^https:\/\/([a-z]+\.)?linkedin\.com\//i.test(p.input.linkedin_url || "") && <a href={p.input.linkedin_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium" style={{ border: `1px solid ${C.line}`, color: C.ink }}>Open LinkedIn</a>}</div>}
+                    {p.tool === "propose_prospect" && (p.input.message || p.input.linkedin_url) && <div className="flex flex-wrap gap-2 mt-2 justify-end">{p.input.message && <Btn onClick={() => copy(p.input.message)}>Copy message</Btn>}{/^https:\/\/([a-z]+\.)?linkedin\.com\//i.test(p.input.linkedin_url || "") && <a href={safeUrl(p.input.linkedin_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium" style={{ border: `1px solid ${C.line}`, color: C.ink }}>Open LinkedIn</a>}</div>}
                     {!isEmail && p.state === "waiting" && <div className="flex gap-2 mt-2.5 justify-end"><Btn onClick={() => decide(mi, pi, false)}>Decline</Btn><Btn kind="primary" icon={Check} onClick={() => decide(mi, pi, true)}>Approve</Btn></div>}
                     {p.state === "working" && <div className="text-xs mt-2" style={{ color: C.ink3 }}>Working <InlineDots /></div>}
-                    {p.state === "approved" && <div className="text-xs mt-2" style={{ color: C.em }}>✓ {p.note || "Done"}{p.url && <> · <a href={p.url} target="_blank" rel="noopener noreferrer" className="underline font-medium">Open draft</a></>}</div>}
+                    {p.state === "approved" && <div className="text-xs mt-2" style={{ color: C.em }}>✓ {p.note || "Done"}{p.url && <> · <a href={safeUrl(p.url)} target="_blank" rel="noopener noreferrer" className="underline font-medium">Open draft</a></>}</div>}
                     {p.state === "declined" && <div className="text-xs mt-2" style={{ color: C.ink3 }}>Declined</div>}
                     {p.state === "failed" && <div className="text-xs mt-2" style={{ color: C.dangerFg }}>{p.note}</div>}
                   </div>
@@ -6455,7 +6455,7 @@ function CandidateDetail({ candidate, onBack, toast, S }) {
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6 pt-4 text-sm" style={{ borderTop: `1px solid ${C.line}` }}>
               <div className="flex items-center gap-2 min-w-0" style={{ color: C.ink2 }}><Mail size={15} className="shrink-0" /><span className="truncate">{candidate.emailAddr || "No email on file"}</span>{candidate.emailAddr && <Pill tone={verified ? "em" : "warn"}>{verified ? "Verified" : "Unverified"}</Pill>}</div>
               <div className="flex items-center gap-2" style={{ color: C.ink2 }}><Phone size={15} className="shrink-0" />{candidate.phone || "No phone on file"}</div>
-              {candidate.linkedin && <a href={candidate.linkedin} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 font-medium" style={{ color: C.em }}><span className="text-[10px] font-bold rounded px-1 leading-4" style={{ background: C.em, color: "#fff" }}>in</span>LinkedIn</a>}
+              {candidate.linkedin && <a href={safeUrl(candidate.linkedin)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 font-medium" style={{ color: C.em }}><span className="text-[10px] font-bold rounded px-1 leading-4" style={{ background: C.em, color: "#fff" }}>in</span>LinkedIn</a>}
               <div className="flex items-center gap-1.5 sm:ml-auto">
                 {aiBusy ? (
                   <span className="text-sm flex items-center gap-2" style={{ color: C.ink2 }}>Reading resume <InlineDots /></span>
@@ -7302,7 +7302,7 @@ function IndustryExperience({ candidate, S, toast }) {
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     {x.confidence === "confirmed" ? <Pill tone="em">{x.industry}</Pill> : <Pill tone="warn">Unsure</Pill>}
-                    {x.source && <a href={x.source} target="_blank" rel="noopener noreferrer" className="text-xs" style={{ color: C.em }}>Source</a>}
+                    {x.source && <a href={safeUrl(x.source)} target="_blank" rel="noopener noreferrer" className="text-xs" style={{ color: C.em }}>Source</a>}
                   </div>
                 </div>
               ))}
@@ -9709,7 +9709,7 @@ function InterviewModal({ iv, S, toast, onClose, onReschedule, onBookNext }) {
           <div className="text-sm font-semibold">{fmtDayLong(iv.start, MY_TZ)}, {hmIn(iv.start, MY_TZ)}–{hmIn(iv.end, MY_TZ)} {tzAbbr(iv.start, MY_TZ)}</div>
           {(iv.candidateTz && iv.candidateTz !== MY_TZ) || (iv.clientTz && iv.clientTz !== MY_TZ) ? <div className="text-xs" style={{ color: C.ink2 }}>{[iv.candidateTz && iv.candidateTz !== MY_TZ ? "Candidate " + hmIn(iv.start, iv.candidateTz) + " " + tzAbbr(iv.start, iv.candidateTz) : "", iv.clientTz && iv.clientTz !== MY_TZ ? "Client " + hmIn(iv.start, iv.clientTz) + " " + tzAbbr(iv.start, iv.clientTz) : ""].filter(Boolean).join(" · ")}</div> : null}
           <div className="text-sm" style={{ color: C.ink2 }}>{[iv.roleTitle, iv.client].filter(Boolean).join(" · ") || "No role linked"} · Recruiter {iv.recruiter || "–"}</div>
-          <div className="text-sm" style={{ color: C.ink2 }}>{WHERE[iv.locationType]}{joinUrl ? <>: <a href={joinUrl} target="_blank" rel="noreferrer" style={{ color: C.em }} className="underline break-all">{joinUrl}</a></> : iv.locationType === "meet" ? " (link appears once Google Calendar is connected)" : iv.location ? ": " + iv.location : ""}</div>
+          <div className="text-sm" style={{ color: C.ink2 }}>{WHERE[iv.locationType]}{joinUrl ? <>: <a href={safeUrl(joinUrl)} target="_blank" rel="noreferrer" style={{ color: C.em }} className="underline break-all">{joinUrl}</a></> : iv.locationType === "meet" ? " (link appears once Google Calendar is connected)" : iv.location ? ": " + iv.location : ""}</div>
           {iv.notes && <div className="text-sm mt-1" style={{ color: C.ink }}><span style={{ color: C.ink2 }}>Notes: </span>{iv.notes}</div>}
           <div className="flex flex-wrap gap-1.5 mt-1">
             {iv.status === "scheduled" && <Pill tone={iv.confirmed ? "em" : "warn"}>{iv.confirmed ? "Candidate confirmed" : "Candidate hasn't confirmed"}</Pill>}
@@ -9855,7 +9855,7 @@ function PortalInterviews({ list, token, onChanged }) {
               <div className="text-sm font-semibold">{fmtDayLong(s, tz)}</div>
               <div className="text-sm">{hmIn(s, tz)} – {hmIn(e, tz)} your time ({tzAbbr(s, tz)})</div>
               <div className="text-xs mt-1" style={{ color: C.ink2 }}>{iv.locationType === "phone" ? "Phone call" + (iv.location ? ": " + iv.location : "") : iv.locationType === "in_person" ? "In person" + (iv.location ? ": " + iv.location : "") : "Video call"}</div>
-              {iv.joinUrl && <a href={iv.joinUrl} target="_blank" rel="noreferrer" className="text-sm underline break-all" style={{ color: C.em }}>Join the call</a>}
+              {iv.joinUrl && <a href={safeUrl(iv.joinUrl)} target="_blank" rel="noreferrer" className="text-sm underline break-all" style={{ color: C.em }}>Join the call</a>}
             </div>
             <div className="flex flex-col gap-2 mt-3">
               {iv.confirmed ? <div className="text-sm rounded-xl px-3.5 py-2.5 text-center" style={{ background: C.emTint, color: C.em }}>You've confirmed. See you there!</div>
@@ -10380,7 +10380,7 @@ function ProspectCard({ p, jobLabel, selected, onSelect, onSave, onStatus, canEd
                 {details && gaps.length > 0 && <div className="text-xs" style={{ color: C.ink2 }}><span className="font-medium">Gaps to check:</span> {gaps.join(" · ")}</div>}
                 <div className="flex items-center gap-2 flex-wrap">
                   {profile && (
-                    <a href={profile} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ border: `1px solid ${C.line}`, color: C.em, background: C.card }}>
+                    <a href={safeUrl(profile)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ border: `1px solid ${C.line}`, color: C.em, background: C.card }}>
                       <ExternalLink size={13} /> {/linkedin\.com/i.test(profile) ? "View LinkedIn profile" : "View " + (FOUND_ON[p.source] || "") + " profile"}
                     </a>
                   )}
@@ -10530,7 +10530,7 @@ function RecruiterSourcingCard({ job, S, toast, engaged }) {
               )}
               {open[p.id] && gaps.length > 0 && <div className="text-xs mt-2" style={{ color: C.ink2 }}><span className="font-medium">Gaps to check:</span> {gaps.join(" · ")}</div>}
               <div className="flex items-center gap-2 flex-wrap mt-2.5">
-                {p.profile_url && <a href={p.profile_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ border: `1px solid ${C.line}`, color: C.em, background: C.card }}><ExternalLink size={13} /> {/linkedin\.com/i.test(p.profile_url) ? "View LinkedIn profile" : "View profile"}</a>}
+                {p.profile_url && <a href={safeUrl(p.profile_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ border: `1px solid ${C.line}`, color: C.em, background: C.card }}><ExternalLink size={13} /> {/linkedin\.com/i.test(p.profile_url) ? "View LinkedIn profile" : "View profile"}</a>}
                 {canAct && (p.connected_at
                   ? <button onClick={() => connected(p, false)} disabled={busy === p.id} className="text-xs rounded-lg px-3 py-1.5" style={{ background: C.emTint, color: C.em }} title="Click to undo">✓ Connected {ago(p.connected_at)}</button>
                   : <Btn onClick={() => connected(p, true)} disabled={busy === p.id}>Mark connected</Btn>)}
@@ -10896,7 +10896,7 @@ function LeadContacts({ l, S, toast, onChanged }) {
           {c.source && <span style={{ color: C.ink3 }}>via {c.source}</span>}
           {c.unsubscribed && <span className="font-medium" style={{ color: C.warnFg }}>Unsubscribed</span>}
           <PitchDelivery l={l} email={c.email} />
-          {c.linkedin && <a href={c.linkedin} target="_blank" rel="noreferrer" style={{ color: C.em }}>LinkedIn</a>}
+          {c.linkedin && <a href={safeUrl(c.linkedin)} target="_blank" rel="noreferrer" style={{ color: C.em }}>LinkedIn</a>}
           {staff && !locked && <button type="button" disabled={!!busy} onClick={() => run("r" + i, { op: "remove", index: i })} className="ml-auto" style={{ color: C.ink3 }}>Take off</button>}
         </div>
       ))}
@@ -11229,8 +11229,8 @@ function LeadCard({ l, S, toast, selected, onSelect, onChanged, expandAll }) {
           {l.status === "ignored" && l.notes && <div className="text-xs mt-1.5" style={{ color: C.ink3 }}>{l.notes}</div>}
           <div className="flex gap-3 mt-2 text-xs flex-wrap">
             <button onClick={() => setOpen((o) => !o)} style={{ color: C.em }}>{open ? "Hide messages" : "Messages and notes"}</button>
-            {l.url && <a href={l.url} target="_blank" rel="noreferrer" style={{ color: C.em }}>Job posting</a>}
-            {l.contact_linkedin && <a href={l.contact_linkedin} target="_blank" rel="noreferrer" style={{ color: C.em }}>Contact's LinkedIn</a>}
+            {l.url && <a href={safeUrl(l.url)} target="_blank" rel="noreferrer" style={{ color: C.em }}>Job posting</a>}
+            {l.contact_linkedin && <a href={safeUrl(l.contact_linkedin)} target="_blank" rel="noreferrer" style={{ color: C.em }}>Contact's LinkedIn</a>}
             {l.contacted_at && <span style={{ color: C.ink3 }}>Contacted {fdate(l.contacted_at)}</span>}
           </div>
           {open && (
@@ -12859,7 +12859,7 @@ function ClientPitchPage({ token }) {
                     <div className="text-lg" style={{ ...SERIF }}>{d.poc.name}</div>
                     <div className="text-sm" style={{ color: C.ink2 }}>{[d.poc.title, d.poc.email, d.poc.phone].filter(Boolean).join(" · ")}</div>
                     <div className="text-sm mt-1" style={{ color: C.ink2 }}>{d.poc.name.split(" ")[0]} coordinates with {list.length === 1 ? "the candidate" : "the candidates"} throughout: interviews, feedback and offers.</div>
-                    {d.poc.bookingUrl && <a href={d.poc.bookingUrl} target="_blank" rel="noopener noreferrer"><Btn kind="primary" icon={Calendar} className="mt-3">Book a call with {d.poc.name.split(" ")[0]}</Btn></a>}
+                    {d.poc.bookingUrl && <a href={safeUrl(d.poc.bookingUrl)} target="_blank" rel="noopener noreferrer"><Btn kind="primary" icon={Calendar} className="mt-3">Book a call with {d.poc.name.split(" ")[0]}</Btn></a>}
                   </div>
                 </div>
                 <div className="mt-4 pt-3" style={{ borderTop: "1px solid " + C.line }} id="timeline">
@@ -12880,7 +12880,7 @@ function ClientPitchPage({ token }) {
                   <div className="min-w-0">
                     <div className="text-base font-semibold">{signed && c.name ? c.name : "Candidate " + c.n}{c.verdict ? <span className="ml-2 align-middle"><Pill tone="em">{c.verdict}</Pill></span> : null}</div>
                     {signed && c.name && <div className="text-sm" style={{ color: C.ink2 }}>{[c.title, c.location].filter(Boolean).join(" · ")}</div>}
-                    {signed && c.name && <div className="text-sm mt-0.5" style={{ color: C.ink2 }}>{[c.email, c.phone].filter(Boolean).join(" · ")}{c.linkedin ? <> · <a href={c.linkedin} target="_blank" rel="noopener noreferrer" style={{ color: C.em }}>LinkedIn</a></> : null}</div>}
+                    {signed && c.name && <div className="text-sm mt-0.5" style={{ color: C.ink2 }}>{[c.email, c.phone].filter(Boolean).join(" · ")}{c.linkedin ? <> · <a href={safeUrl(c.linkedin)} target="_blank" rel="noopener noreferrer" style={{ color: C.em }}>LinkedIn</a></> : null}</div>}
                   </div>
                   <div className="flex gap-2 flex-wrap">
                     <Btn onClick={() => viewBlind(i)}>{open === i ? "Hide anonymised resume" : "View anonymised resume"}</Btn>
@@ -12943,7 +12943,7 @@ function ClientPitchPage({ token }) {
                 <textarea rows={3} value={disc.message} onChange={(e) => setDisc({ ...disc, message: e.target.value })} placeholder="What would you like to discuss or change? You can mention the clause number." className="rounded-lg border px-3 py-2 text-sm outline-none" style={{ borderColor: C.line, background: "#fff" }} />
                 <input value={disc.when} onChange={(e) => setDisc({ ...disc, when: e.target.value })} placeholder="When suits you for a call? e.g. Tuesday or Wednesday afternoon, GMT" className="rounded-lg border px-3 py-2 text-sm outline-none" style={{ borderColor: C.line, background: "#fff" }} />
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {terms.poc && terms.poc.bookingUrl && <a href={terms.poc.bookingUrl} target="_blank" rel="noreferrer" className="text-sm underline mr-auto" style={{ color: C.em }}>Or book a call now</a>}
+                  {terms.poc && terms.poc.bookingUrl && <a href={safeUrl(terms.poc.bookingUrl)} target="_blank" rel="noreferrer" className="text-sm underline mr-auto" style={{ color: C.em }}>Or book a call now</a>}
                   <Btn onClick={() => setDisc(null)}>Cancel</Btn>
                   <Btn kind="primary" disabled={busy === "disc" || disc.name.trim().length < 2 || !/@/.test(disc.email) || disc.message.trim().length < 3} onClick={sendDisc}>{busy === "disc" ? "Sending…" : "Send"}</Btn>
                 </div>
@@ -13141,7 +13141,7 @@ function ClientViewPage({ token }) {
           {info.revealed && <Row label="Employer" value={info.currentCompany} />}
           {info.revealed && <Row label="Email" value={info.email} />}
           {info.revealed && <Row label="Phone" value={info.phone} />}
-          {info.revealed && info.linkedin && <Row label="LinkedIn" value={<a href={info.linkedin} target="_blank" rel="noreferrer" className="underline" style={{ color: C.em }}>{info.linkedin}</a>} />}
+          {info.revealed && info.linkedin && <Row label="LinkedIn" value={<a href={safeUrl(info.linkedin)} target="_blank" rel="noreferrer" className="underline" style={{ color: C.em }}>{info.linkedin}</a>} />}
         </div>
         {!!(info.skills && info.skills.length) && <div className="mb-3"><div className="text-xs font-semibold" style={{ color: C.ink3 }}>SKILLS</div>{chips(info.skills, "neutral")}</div>}
         {!!(info.strengths && info.strengths.length) && <div className="mb-3"><div className="text-xs font-semibold" style={{ color: C.ink3 }}>STRENGTHS</div>{chips(info.strengths, "em")}</div>}
@@ -14210,6 +14210,14 @@ const EMAIL_FILTERS = [["all", "All"], ["delivered", "Delivered"], ["opened", "O
 // Makes a sent email safe to show: no scripts, links can't be clicked (they'd act as the candidate,
 // e.g. unsubscribe or answer yes/no), and Brevo's open-tracking pixel is removed so viewing the
 // preview doesn't count as the candidate opening it.
+// Links from data people typed (apply form, candidate page, imports) only ever open as web pages:
+// a "javascript:" or "data:" address is dropped, and a bare "linkedin.com/in/..." gets https://.
+function safeUrl(u) {
+  const s = String(u || "").trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(s)) return "https://" + s;
+  return undefined;
+}
 function safeEmailHtml(html) {
   return String(html || "")
     .replace(/<script[\s\S]*?<\/script>/gi, "")

@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { logAiUsage } from "../sourcing/ai.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 import { prepareResume, type ResumeInput } from "./resume.ts";
 
 // Two things live here, both invoked from "Post a job":
@@ -207,6 +208,7 @@ Deno.serve(async (req) => {
     const token = (req.headers.get("Authorization") || "").replace("Bearer ", "");
     const { data: caller } = await admin.auth.getUser(token);
     if (!caller?.user) return json({ error: "Not signed in" }, 401);
+    if (!(await passesTwoFactor(token))) return json({ error: MFA_ERROR }, 403);
     const { data: me } = await admin.from("profiles").select("status").eq("id", caller.user.id).maybeSingle();
     if (!me || me.status !== "Active") return json({ error: "Your account is not active" }, 403);
   } catch (_) { return json({ error: "Could not check your sign-in" }, 401); }

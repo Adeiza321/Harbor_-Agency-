@@ -86,8 +86,10 @@ Deno.serve(async (req: Request) => {
     const source = SOURCES.includes(body.source) ? body.source : "career_page";
     const jobId = body.job_id ? String(body.job_id) : null;
     const linkSlug = body.link_slug ? String(body.link_slug).trim() : null;
-    const linkedinRaw = String(body.linkedin || "").trim();
-    const linkedin = /linkedin\.com\//i.test(linkedinRaw) ? linkedinRaw.slice(0, 300) : null;
+    const linkedinTyped = String(body.linkedin || "").trim();
+    const linkedinRaw = /^[a-z][a-z0-9+.-]*:/i.test(linkedinTyped) ? linkedinTyped : "https://" + linkedinTyped.replace(/^\/+/, "");
+    // Only a real https LinkedIn address: anything else (a "javascript:" link, another site) is dropped.
+    const linkedin = linkedinTyped && /^https?:\/\/([a-z0-9-]+\.)*linkedin\.com\//i.test(linkedinRaw) && !/[\s<>"]/.test(linkedinRaw) ? linkedinRaw.slice(0, 300) : null;
     // Whose link they came through.
     const refCode = String(body.ref || "").trim();
     let viaRec: { id: string; full_name: string | null } | null = null;

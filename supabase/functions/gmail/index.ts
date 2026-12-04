@@ -14,6 +14,7 @@
 // as Gmail would; drafts made through Google's API don't get it otherwise. The AI's own sign-off
 // name is dropped when there is a signature, so the name isn't there twice.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 import { emailShell, esc, loadBrand } from "./brand.ts";
 
 const cors = {
@@ -50,8 +51,10 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
   try {
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const { data: caller } = await admin.auth.getUser((req.headers.get("Authorization") || "").replace("Bearer ", ""));
+    const jwt = (req.headers.get("Authorization") || "").replace("Bearer ", "");
+    const { data: caller } = await admin.auth.getUser(jwt);
     if (!caller?.user) return json({ error: "Not signed in" }, 401);
+    if (!(await passesTwoFactor(jwt))) return json({ error: MFA_ERROR }, 403);
     const { data: me } = await admin.from("profiles").select("id,status,full_name").eq("id", caller.user.id).single();
     if (!me || me.status !== "Active") return json({ error: "Your account is not active" }, 403);
     const body = await req.json().catch(() => ({}));
