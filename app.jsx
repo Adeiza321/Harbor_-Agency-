@@ -70,12 +70,21 @@ const SLOW_MSG = "The server didn't answer in time. Check your internet connecti
 // "violates row-level security policy"...) are turned into what happened and what to do. Messages
 // that are already written for people pass through unchanged.
 const errOf = (e, fallback) => (e ? plainError(e) : fallback);
+// The technical text behind the last message that was rewritten: never shown on screen, but logged
+// to the browser console and added to "Report to support", so whoever fixes it still sees it.
+let LAST_RAW_ERROR = "";
 function plainError(raw) {
   const m = String((raw && raw.message) || raw || "").trim();
+  const out = plainErrorText(m);
+  if (m && out !== m) { LAST_RAW_ERROR = m.slice(0, 400); try { console.warn("[error detail]", m); } catch (e) { /* no console */ } }
+  return out;
+}
+function plainErrorText(m) {
   if (!m) return "Something went wrong. Try again in a minute.";
   if (/jwt expired|invalid jwt|not signed in|invalid refresh token|session.*(expired|not found)/i.test(m)) return "Your session has ended. Sign in again.";
   if (/row-level security|permission denied|not authori[sz]ed|forbidden|\b403\b/i.test(m)) return "You don't have permission to do that. Ask an Admin if you think you should.";
   if (/duplicate key|already exists|unique constraint/i.test(m)) return "That already exists, so nothing new was added.";
+  if (/null value in column|violates not-null/i.test(m)) return "Something required is missing. Fill it in and try again.";
   if (/foreign key|violates.*constraint|still referenced/i.test(m)) return "That can't be changed because other records depend on it.";
   if (/check constraint|invalid input (value|syntax)|out of range|malformed/i.test(m)) return "Something in that entry isn't in the right format. Check it and try again.";
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(m)) return "Couldn't reach the server. Check your internet connection and try again.";
@@ -83,6 +92,10 @@ function plainError(raw) {
   if (/\b5\d\d\b|internal server error|bad gateway|service unavailable|gateway time-?out|worker (boot|limit)|edge function/i.test(m)) return "Something went wrong on our side. Try again in a minute.";
   if (/^(TypeError|ReferenceError|SyntaxError|RangeError)\b|undefined is not|cannot read propert|is not a function|unexpected token|^\s*[{[]/i.test(m)) return "Something went wrong. Refresh the page and try again.";
   if (/\b(PGRST|SQLSTATE|P0001|23505|42501)\w*/.test(m)) return "Something went wrong saving that. Try again in a minute.";
+  // Setup details (secret names, Supabase settings, ops tokens) are for whoever runs the system.
+  if (/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/.test(m) || /supabase|\bsecrets?\b|\bvault\b|ops token|\.md\b/i.test(m)) return "This feature isn't set up yet. Ask an Admin to switch it on.";
+  // Anything else that reads like code, a database or a provider's error rather than a sentence for people.
+  if (/\b[a-z]+_[a-z0-9_]+\b|does not exist|null value|syntax error|schema cache|relation "|column "|function \w+\(|\bjson\b|unexpected (end|token|character)|\bundefined\b|\bnan\b|exception|\bstack\b|econn|etimedout|fetch failed|https?:\/\/|\.(ts|js|mjs|jsx|tsx)\b|\b(gemini|anthropic|claude|openai|apollo|pdl|contactout|theirstack|brevo)\b[^.]{0,40}\b(\d{3}|error|failed|invalid)\b|^[\w.]*error\b|: \{|\[object /i.test(m)) return "Something went wrong. Try again in a minute, or report it if it keeps happening.";
   return m.length > 300 ? m.slice(0, 280).replace(/\s+\S*$/, "") + "…" : m;
 }
 async function sbFetch(path, { method = "GET", body, token, prefer, timeout = 20000 } = {}, attempt = 0) {
@@ -1782,7 +1795,7 @@ function ErrorModal({ message, onClose, report }) {
     setMode("sending");
     try {
       const r = await fetch(SB_URL + "/functions/v1/report-issue", { method: "POST", headers: { apikey: SB_KEY, Authorization: "Bearer " + (report.sessionToken || SB_KEY), "Content-Type": "application/json" },
-        body: JSON.stringify({ message, note, page: window.location.href, audience: report.audience, token: report.token || null }) });
+        body: JSON.stringify({ message: LAST_RAW_ERROR && LAST_RAW_ERROR !== message ? message + " | Technical detail: " + LAST_RAW_ERROR : message, note, page: window.location.href, audience: report.audience, token: report.token || null }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.error) { setWhy(errOf(j.error, "We couldn't send your report right now. Please try again later.")); setMode("failed"); return; }
       setMode("sent");
@@ -2346,14 +2359,14 @@ function AgreementGate({ S, agreement, onSigned, onSignOut }) {
   const [err, setErr] = useState("");
   const fileRef = React.useRef(null);
   const text = fillAgreement(agreement.body, agencyLegalName(S), name.trim() || S.me.name, null, agencyAddress(S), address.trim().replace(/\s*\n\s*/g, ", "));
-  const pick = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return; setErr(""); signatureFromFile(f).then(setSig).catch((x) => setErr(x.message)); };
+  const pick = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return; setErr(""); signatureFromFile(f).then(setSig).catch((x) => setErr(plainError(x))); };
   const sign = () => {
     if (name.trim().length < 3) { setErr("Type your full name."); return; }
     if (address.trim().length < 8) { setErr("Type your full address."); return; }
     if (!sig) { setErr("Upload a picture of your signature in the signature space."); return; }
     if (!agree) { setErr("Tick the box to confirm you've read and agree to the agreement."); return; }
     setBusy(true); setErr("");
-    S.signAgreement(name.trim(), agreement.version || 1, sig, address.trim().replace(/\s*\n\s*/g, ", ")).then(() => onSigned && onSigned()).catch((e) => setErr(e.message || "That didn't go through. Try again.")).finally(() => setBusy(false));
+    S.signAgreement(name.trim(), agreement.version || 1, sig, address.trim().replace(/\s*\n\s*/g, ", ")).then(() => onSigned && onSigned()).catch((e) => setErr(plainError(e) || "That didn't go through. Try again.")).finally(() => setBusy(false));
   };
   return (
     <div className="fixed inset-0 flex items-center justify-center p-0 md:p-6" style={{ zIndex: 90 }} role="dialog" aria-modal="true" aria-labelledby="agree-title">
@@ -2456,7 +2469,7 @@ function AgreementSettingsTab({ S, toast }) {
     S.countersignAgreements(cs.ids, csName.trim(), csTitle.trim(), csSig).then((r) => {
       try { localStorage.setItem("pn.countersigner", JSON.stringify({ name: csName.trim(), title: csTitle.trim(), ...(csKeep ? { sig: csSig } : {}) })); } catch (e) { /* fine */ }
       toast("Countersigned " + plural((r && r.signed) || 0, "agreement") + " for " + agencyLegalName(S)); setCs(null); setView(null); loadSigs();
-    }).catch((e) => setCsErr(e.message || "That didn't go through. Try again.")).finally(() => setCsBusy(false));
+    }).catch((e) => setCsErr(plainError(e) || "That didn't go through. Try again.")).finally(() => setCsBusy(false));
   };
   const signAgain = (u) => S.resetAgreement(u.id).then(() => toast(u.name + " will be asked to sign the current agreement the next time they open ProNext")).catch(() => {});
   const changedText = title !== (cur.title || "") || body !== (cur.body || "");
@@ -2523,7 +2536,7 @@ function AgreementSettingsTab({ S, toast }) {
           <button type="button" onClick={() => csFile.current && csFile.current.click()} className="flex flex-col items-center gap-1.5 text-sm" style={{ color: C.em }}>
             <Upload size={20} /><span className="font-medium">Upload the signature</span><span className="text-xs" style={{ color: C.ink3 }}>A photo or scan on white paper (PNG or JPG)</span>
           </button>} />
-        <input ref={csFile} type="file" accept="image/png,image/jpeg,image/webp,image/heic" className="hidden" onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) signatureFromFile(f).then(setCsSig).catch((x) => setCsErr(x.message)); }} />
+        <input ref={csFile} type="file" accept="image/png,image/jpeg,image/webp,image/heic" className="hidden" onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) signatureFromFile(f).then(setCsSig).catch((x) => setCsErr(plainError(x))); }} />
         {csSig && <button type="button" onClick={() => csFile.current && csFile.current.click()} className="text-xs font-medium mt-2" style={{ color: C.em }}>Change signature</button>}
         <label className="flex items-start gap-2.5 mt-3 text-sm cursor-pointer"><input type="checkbox" checked={csKeep} onChange={(e) => setCsKeep(e.target.checked)} className="mt-1" /><span>Remember this signature on this browser, to countersign the next ones quickly</span></label>
         {csErr && <div className="text-sm mt-3" style={{ color: C.dangerFg }}>{csErr}</div>}
@@ -5373,7 +5386,7 @@ function ChatRoom({ linkId, room, mine, api, title, subtitle, avatarSrc, avatarI
         need.forEach((id) => asked.current.add(id));
         apiRef.current.urls(need).then((u) => setUrls((x) => ({ ...x, ...(u || {}) }))).catch(() => need.forEach((id) => asked.current.delete(id)));
       }
-    } catch (e) { setErr(e.message || "Couldn't load messages"); }
+    } catch (e) { setErr(plainError(e) || "Couldn't load messages"); }
   }, [linkId, room, mine]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -5426,7 +5439,7 @@ function ChatRoom({ linkId, room, mine, api, title, subtitle, avatarSrc, avatarI
   const pickFile = async (e) => {
     const f = e.target.files && e.target.files[0]; e.target.value = "";
     if (!f) return;
-    try { setAttach(await readChatFile(f)); setErr(""); } catch (x) { setErr(x.message); }
+    try { setAttach(await readChatFile(f)); setErr(""); } catch (x) { setErr(plainError(x)); }
     if (inputRef.current) inputRef.current.focus();
   };
   // Sends the typed text and/or the picked file; a failed send stays in the list with a retry.
@@ -5473,7 +5486,7 @@ function ChatRoom({ linkId, room, mine, api, title, subtitle, avatarSrc, avatarI
       return { ...x, reactions: r };
     }));
     try { await apiRef.current.react(m.id, next); if (rt.current) rt.current.send("react", { who: mine }); }
-    catch (e) { setErr(e.message || "Couldn't add the reaction"); }
+    catch (e) { setErr(plainError(e) || "Couldn't add the reaction"); }
     load();
   };
 
@@ -5535,12 +5548,12 @@ function ChatRoom({ linkId, room, mine, api, title, subtitle, avatarSrc, avatarI
   const deleteMsg = async (m) => {
     setConfirmDel(null); setActionsFor(null);
     try { await apiRef.current.del(m.id); await load(); if (rt.current) rt.current.send("msg", { who: mine }); notify("Message deleted"); }
-    catch (e) { setErr(e.message || "Couldn't delete the message"); }
+    catch (e) { setErr(plainError(e) || "Couldn't delete the message"); }
   };
   const clearChat = async () => {
     setConfirmClear(false); setMenuOpen(false);
     try { await apiRef.current.clear(); setPending([]); await load(); notify("Chat cleared on your screen"); }
-    catch (e) { setErr(e.message || "Couldn't clear the chat"); }
+    catch (e) { setErr(plainError(e) || "Couldn't clear the chat"); }
   };
   const headerMain = (
     <>
@@ -6701,7 +6714,7 @@ function BlindResumeModal({ open, onClose, link, job, candidate, S, toast }) {
   const start = async () => {
     setErr(""); clearPages(); setBoxes(0);
     if (docRef.current) { docRef.current.dispose(); docRef.current = null; }
-    try { await draw(); } catch (e) { setErr(e.message || "That didn't work."); setStep(""); }
+    try { await draw(); } catch (e) { setErr(plainError(e) || "That didn't work."); setStep(""); }
   };
   React.useEffect(() => { if (open) start(); else { clearPages(); if (docRef.current) { docRef.current.dispose(); docRef.current = null; } } }, [open]); // eslint-disable-line
   const save = async () => {
@@ -6711,7 +6724,7 @@ function BlindResumeModal({ open, onClose, link, job, candidate, S, toast }) {
       else { await S.saveCandidateBlind(candidate, pages.map((p) => p.blob), { checked: staff }); toast(staff ? "Blind resume saved and checked. Every client link and pitch for " + first + " uses it." : "Blind resume saved. Rec Ops will check it before it goes into any pitch."); }
       onClose();
     }
-    catch (e) { setErr(e.message); }
+    catch (e) { setErr(plainError(e)); }
     setSaving(false);
   };
   return (
@@ -6729,7 +6742,7 @@ function BlindResumeModal({ open, onClose, link, job, candidate, S, toast }) {
             <label className="text-sm font-medium" htmlFor="blind-extra">Anything else to hide?</label>
             <textarea id="blind-extra" rows={2} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Words or names, separated by commas" className="w-full rounded-lg border px-3 py-2 text-sm outline-none" style={{ borderColor: C.line, background: C.soft, color: C.ink }} />
             <div className="flex flex-wrap gap-2 justify-end">
-              <Btn onClick={() => draw().catch((e) => setErr(e.message))} disabled={!!step || saving || !extra.trim()}>Hide these too</Btn>
+              <Btn onClick={() => draw().catch((e) => setErr(plainError(e)))} disabled={!!step || saving || !extra.trim()}>Hide these too</Btn>
               <Btn kind="primary" onClick={save} disabled={!!step || saving}>{saving ? "Saving…" : staff && !forOffer ? "Looks right: save" : "Save blind resume"}</Btn>
             </div>
           </>
@@ -6820,8 +6833,8 @@ function BlindCheckModal({ candidate, S, toast, onClose, onRedo }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const checked = !!(candidate.blind && candidate.blind.checkedAt);
-  React.useEffect(() => { S.blindPageUrls(candidate.id, candidate.blind.pages).then(setUrls).catch((e) => setErr(e.message)); }, [candidate.id]); // eslint-disable-line
-  const approve = async () => { setBusy(true); try { await S.checkCandidateBlind(candidate.id); toast("Checked. " + candidate.name.split(" ")[0] + "'s blind resume is ready for client links and pitches."); onClose(); } catch (e) { setErr(e.message); } setBusy(false); };
+  React.useEffect(() => { S.blindPageUrls(candidate.id, candidate.blind.pages).then(setUrls).catch((e) => setErr(plainError(e))); }, [candidate.id]); // eslint-disable-line
+  const approve = async () => { setBusy(true); try { await S.checkCandidateBlind(candidate.id); toast("Checked. " + candidate.name.split(" ")[0] + "'s blind resume is ready for client links and pitches."); onClose(); } catch (e) { setErr(plainError(e)); } setBusy(false); };
   return (
     <Modal open onClose={onClose} title={"Check blind resume: " + candidate.name} wide>
       <div className="flex flex-col gap-3">
@@ -7392,7 +7405,7 @@ function FitReviewModal({ open, onClose, candidate, job, S, toast }) {
       if (r && r.linkId) S.inviteToMessage(r.linkId);
       toast("Routed to " + job.client + ". " + first + " will see it" + (chosen.length ? " with " + chosen.length + " question" + (chosen.length > 1 ? "s" : "") : "") + " on their candidate page.");
       onClose();
-    } catch (e) { setErr(e.message); }
+    } catch (e) { setErr(plainError(e)); }
     setBusy("");
   };
   const reqs = (review && review.requirements) || [];
@@ -8195,7 +8208,7 @@ function CheckinReply({ token, onDone }) {
     if (!r.ok || j.error) throw new Error(errOf(j.error, "Something went wrong on our side. Try again in a minute."));
     return j;
   };
-  React.useEffect(() => { call({ action: "check" }).then((j) => { setInfo(j); setState("form"); }, (e) => { setErr(e.message); setState("invalid"); }); }, []); // eslint-disable-line
+  React.useEffect(() => { call({ action: "check" }).then((j) => { setInfo(j); setState("form"); }, (e) => { setErr(plainError(e)); setState("invalid"); }); }, []); // eslint-disable-line
   const first = info && (info.name || "").trim().split(/\s+/)[0];
   return (
     <div className="min-h-screen flex items-start sm:items-center justify-center p-4" style={{ background: C.canvas }}>
@@ -8205,7 +8218,7 @@ function CheckinReply({ token, onDone }) {
         {state === "form" && info && (<>
           <div className="text-xl mb-1" style={{ ...SERIF }}>{first ? "Hi " + first : "Your update"}</div>
           <div className="text-sm mb-4" style={{ color: C.ink2 }}>{info.askedBy || "Your Rec Ops team"} asked how <b style={{ color: C.ink }}>{info.role}{info.client ? " at " + info.client : ""}</b> is going.</div>
-          <CheckinAnswerForm busy={busy} onSubmit={async (v) => { setBusy(true); try { await call({ action: "answer", ...v }); setState("done"); } catch (e) { if (/expired|already/i.test(e.message)) { setErr(e.message); setState("invalid"); } else throw e; } finally { setBusy(false); } }} />
+          <CheckinAnswerForm busy={busy} onSubmit={async (v) => { setBusy(true); try { await call({ action: "answer", ...v }); setState("done"); } catch (e) { if (/expired|already/i.test(e.message)) { setErr(plainError(e)); setState("invalid"); } else throw e; } finally { setBusy(false); } }} />
         </>)}
         {state === "done" && (<>
           <div className="text-xl mb-1" style={{ ...SERIF }}>Thanks, update sent</div>
@@ -9818,7 +9831,7 @@ function GoogleCalendarTab({ S, toast }) {
 function PortalInterviews({ list, token, onChanged }) {
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
-  const confirm = (id) => { setBusy(id); setErr(""); sbFetch("/rest/v1/rpc/candidate_confirm_interview", { method: "POST", body: { p_token: token, p_interview_id: id } }).then(() => onChanged && onChanged()).catch((e) => setErr(e.message)).finally(() => setBusy("")); };
+  const confirm = (id) => { setBusy(id); setErr(""); sbFetch("/rest/v1/rpc/candidate_confirm_interview", { method: "POST", body: { p_token: token, p_interview_id: id } }).then(() => onChanged && onChanged()).catch((e) => setErr(plainError(e))).finally(() => setBusy("")); };
   const addToCal = (iv) => {
     const s = Date.parse(iv.startsAt), e = s + iv.durationMin * 60000;
     const f = (ms) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -9909,7 +9922,7 @@ const LEAD_PLACE_OPTIONS = [{ value: "EU", label: EUROPE_LABEL }].concat(COUNTRY
 function ProspectEmailPreview({ S, id, version }) {
   const [p, setP] = useState(null), [err, setErr] = useState("");
   React.useEffect(() => { let on = true; setP(null); setErr("");
-    S.sourcing("preview_email", { id }).then((r) => on && setP(r), (e) => on && setErr(e.message || "Couldn't load the preview"));
+    S.sourcing("preview_email", { id }).then((r) => on && setP(r), (e) => on && setErr(plainError(e) || "Couldn't load the preview"));
     return () => { on = false; }; }, [id, version]); // eslint-disable-line
   if (err) return <div className="text-xs" style={{ color: C.warnFg }}>{err}</div>;
   if (!p) return <div className="text-xs" style={{ color: C.ink3 }}>Loading the email as they'll see it…</div>;
@@ -9941,7 +9954,7 @@ function SpendConfirm({ c, onClose, busy }) {
 function paidAction(S, toast, action, payload, setConfirm, onDone) {
   return S.sourcing(action, payload).then((r) => {
     if (r.needsConfirm) {
-      setConfirm({ title: r.title, costText: r.costText, go: () => S.sourcing(action, { ...payload, confirmed: true }).then((x) => { setConfirm(null); toast(x.message || "Done"); onDone && onDone(); }).catch((e) => { setConfirm(null); S.error(e.message); }) });
+      setConfirm({ title: r.title, costText: r.costText, go: () => S.sourcing(action, { ...payload, confirmed: true }).then((x) => { setConfirm(null); toast(plainError(x) || "Done"); onDone && onDone(); }).catch((e) => { setConfirm(null); S.error(e.message); }) });
       return;
     }
     toast(r.message || "Done"); onDone && onDone();
@@ -10601,7 +10614,7 @@ function JobSourcingCard({ job, S, toast }) {
     const pl = await S.sourcing("pool", { jobId: job.id }).catch(() => null);
     if (pl && pl.matched) toast(pl.message);
     const x = await S.sourcing("xray", { jobId: job.id }).catch((e) => ({ message: e.message }));
-    if (x && x.message) toast(x.message);
+    if (x && x.message) toast(plainError(x));
     await paidAction(S, toast, "search_external", { jobId: job.id, force }, (c) => setConfirm(c && { ...c, go: () => { setConfirmBusy(true); Promise.resolve(c.go()).finally(() => { setConfirmBusy(false); load(); }); } }), load);
   });
   // People Data Labs (paid): Admins confirm the cost; anyone else's click goes to an Admin.
@@ -12150,7 +12163,7 @@ function PreferencesQuiz({ initial, known, prefill, onSave, onClose, onFinished,
       const pre = await before.onDone();
       const fresh = withDeviceCountry(prefsWithPrefill(prefsStart(null, known), pre));
       setP(fresh); setKnownKeys(prefsKnownKeys(fresh, false)); setPhase("main"); setI(0);
-    } catch (e) { setErr(e.message || "That didn't go through. Please try again."); }
+    } catch (e) { setErr(plainError(e) || "That didn't go through. Please try again."); }
     setBusy(false);
   };
 
@@ -12159,7 +12172,7 @@ function PreferencesQuiz({ initial, known, prefill, onSave, onClose, onFinished,
     const bad = allSteps.find((x) => x.check && errs[x.check]);
     if (bad) { const at = steps.findIndex((x) => x.key === bad.key); if (at >= 0) { setEdit(null); setI(at); } else setEdit(bad.key); setTimeout(() => setTried(true), 0); return; }
     setBusy(true); setErr("");
-    try { const saved = prefsToSave(p); await onSave(saved); if (onFinished) onFinished(saved); else setDone(true); } catch (e) { setErr(e.message || "Your answers couldn't be saved. Please try again."); }
+    try { const saved = prefsToSave(p); await onSave(saved); if (onFinished) onFinished(saved); else setDone(true); } catch (e) { setErr(plainError(e) || "Your answers couldn't be saved. Please try again."); }
     setBusy(false);
   };
   // The answers so far go to the server each time they move on (not in preview).
@@ -12345,7 +12358,7 @@ function PreferencesForm({ initial, known, onSave, onCancel, saveLabel = "Save p
     setShown(true); setErr("");
     if (Object.keys(errs).length) { setTimeout(() => { const el = document.querySelector("[data-err]"); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 30); return; }
     setBusy(true);
-    try { await onSave(prefsToSave(p)); } catch (e) { setErr(e.message || "Couldn't save. Please try again."); }
+    try { await onSave(prefsToSave(p)); } catch (e) { setErr(plainError(e) || "Couldn't save. Please try again."); }
     setBusy(false);
   };
   const country = p.currentCountry || "their country";
@@ -12596,9 +12609,9 @@ function EditCodeModal({ token, emailMasked, onClose, onVerified }) {
   const [err, setErr] = useState("");
   const call = (body) => fetch(SB_URL + "/functions/v1/candidate-otp", { method: "POST", headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ token, ...body }) })
     .then((r) => r.json().then((j) => { if (!r.ok || j.error) throw new Error(j.error || "Something went wrong. Please try again."); return j; }));
-  const send = () => { setBusy("send"); setErr(""); call({ action: "send" }).then((j) => setSent({ to: j.to || emailMasked })).catch((e) => setErr(e.message)).finally(() => setBusy("")); };
+  const send = () => { setBusy("send"); setErr(""); call({ action: "send" }).then((j) => setSent({ to: j.to || emailMasked })).catch((e) => setErr(plainError(e))).finally(() => setBusy("")); };
   useEffect(() => { send(); }, []); // eslint-disable-line
-  const verify = () => { setBusy("verify"); setErr(""); call({ action: "verify", code }).then((j) => onVerified(j.session)).catch((e) => setErr(e.message)).finally(() => setBusy("")); };
+  const verify = () => { setBusy("verify"); setErr(""); call({ action: "verify", code }).then((j) => onVerified(j.session)).catch((e) => setErr(plainError(e))).finally(() => setBusy("")); };
   return (
     <Modal open onClose={onClose} title="Check it's you">
       <div className="flex flex-col gap-3">
@@ -12810,7 +12823,7 @@ function ClientPitchPage({ token }) {
   const [busy, setBusy] = useState("");
   const [tl, setTl] = useState("");
   const [tlDone, setTlDone] = useState(false);
-  const load = () => clientCall(token, "pitch").then(setD).catch((e) => setErr(e.message));
+  const load = () => clientCall(token, "pitch").then(setD).catch((e) => setErr(plainError(e)));
   React.useEffect(() => { load(); }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
   // "Discuss these terms" on the agreement: a call or a suggested change, sent to our point of contact.
   const [disc, setDisc] = useState(null);       // null (closed) | { name, email, message, when, sent }
@@ -12994,7 +13007,7 @@ function ClientFeedbackPage({ token }) {
   const [permanent, setPermanent] = useState(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  React.useEffect(() => { clientCall(token, "feedback").then((j) => { setD(j); if (j.submitted) setDone(true); }).catch((e) => setErr(e.message)); }, [token]);
+  React.useEffect(() => { clientCall(token, "feedback").then((j) => { setD(j); if (j.submitted) setDone(true); }).catch((e) => setErr(plainError(e))); }, [token]);
   const send = () => { setBusy(true); clientCall(token, "feedback_submit", { rating, comment, permanent }).then(() => setDone(true)).catch((e) => popError(e)).finally(() => setBusy(false)); };
   return (
     <div className="min-h-screen" style={{ background: C.canvas }}>
@@ -13025,7 +13038,7 @@ function ClientRolesPage({ token }) {
   const [f, setF] = useState({ title: "", location: "", details: "" });
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  React.useEffect(() => { clientCall(token, "relation").then(setD).catch((e) => setErr(e.message)); }, [token]);
+  React.useEffect(() => { clientCall(token, "relation").then(setD).catch((e) => setErr(plainError(e))); }, [token]);
   const send = () => { setBusy(true); clientCall(token, "relation_request", f).then(() => setDone(true)).catch((e) => popError(e)).finally(() => setBusy(false)); };
   return (
     <div className="min-h-screen" style={{ background: C.canvas }}>
@@ -13055,8 +13068,8 @@ function ShortlistPage({ token }) {
   const [open, setOpen] = useState(0);
   const call = (action) => fetch(SB_URL + "/functions/v1/client-view", { method: "POST", headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ token, action }) })
     .then((r) => r.json().then((j) => { if (!r.ok || j.error) throw new Error(j.error || "This link is not valid."); return j; }));
-  React.useEffect(() => { call("shortlist").then(setD).catch((e) => setErr(e.message)); }, [token]); // eslint-disable-line
-  const interested = () => { setBusy(true); call("shortlist_interest").then(() => setD((x) => ({ ...x, interested: true }))).catch((e) => setErr(e.message)).finally(() => setBusy(false)); };
+  React.useEffect(() => { call("shortlist").then(setD).catch((e) => setErr(plainError(e))); }, [token]); // eslint-disable-line
+  const interested = () => { setBusy(true); call("shortlist_interest").then(() => setD((x) => ({ ...x, interested: true }))).catch((e) => setErr(plainError(e))).finally(() => setBusy(false)); };
   const list = (d && d.candidates) || [];
   return (
     <div className="min-h-screen" style={{ background: C.canvas }}>
@@ -13115,7 +13128,7 @@ function ClientViewPage({ token }) {
     setResumeBusy(true);
     fetch(SB_URL + "/functions/v1/client-view", { method: "POST", headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ token }) })
       .then((r) => r.json()).then((j) => { if (j.error) throw new Error(plainError(j.error)); window.open(j.url, "_blank"); })
-      .catch((e) => setErr(e.message)).finally(() => setResumeBusy(false));
+      .catch((e) => setErr(plainError(e))).finally(() => setResumeBusy(false));
   };
   let bodyEl;
   if (err) bodyEl = <div className="text-sm" style={{ color: C.dangerFg }}>{err === "not found" ? "This link is not valid." : err}</div>;
@@ -14232,7 +14245,7 @@ function EmailPreviewModal({ row, onClose, S, load }) {
   const [h, setH] = useState(500);
   useEffect(() => {
     if (!row) return; setP(null); setErr("");
-    (load ? load(row) : S.emailPreview(row.id)).then(setP, (e) => setErr(e.message || "Couldn't load this email"));
+    (load ? load(row) : S.emailPreview(row.id)).then(setP, (e) => setErr(plainError(e) || "Couldn't load this email"));
   }, [row && row.id]); // eslint-disable-line
   if (!row) return null;
   const when = (d) => (d ? new Date(d).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "");
@@ -14270,7 +14283,7 @@ function useTrackingData(prefix, days, fetcher) {
     if (hit) setRes(hit); else setRes(null);
     if (refresh || !hit) setBusy(true); else setUpdating(true);
     try { const r = await fetcher(days, !!refresh); TRACK_CACHE[key] = r; if (my === seq.current) setRes(r); }
-    catch (e) { if (my === seq.current && (refresh || !hit)) setErr(e.message || "Couldn't load the emails"); }
+    catch (e) { if (my === seq.current && (refresh || !hit)) setErr(plainError(e) || "Couldn't load the emails"); }
     if (my === seq.current) { setBusy(false); setUpdating(false); }
   };
   useEffect(() => { load(false); }, [key]); // eslint-disable-line
@@ -15391,13 +15404,13 @@ function PortalPhoto({ src, name, token, onChanged, onError }) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(errOf(j.error, "Couldn't save your photo. Please try again."));
       if (onChanged) await onChanged();
-    } catch (e) { onError(e.message); }
+    } catch (e) { onError(plainError(e)); }
     setBusy(false);
   };
   const pick = async (e) => {
     const f = e.target.files && e.target.files[0]; e.target.value = "";
     if (!f) return;
-    try { await call({ action: "set", image: await shrinkImage(f) }); } catch (err) { onError(err.message); }
+    try { await call({ action: "set", image: await shrinkImage(f) }); } catch (err) { onError(plainError(err)); }
   };
   return (
     <div className="flex flex-col items-center gap-1.5 shrink-0">
@@ -17029,7 +17042,7 @@ function ForgotPassword({ onDone, initialEmail }) {
     if (!email || !email.includes("@")) { setErr("Enter your email"); return; }
     setBusy(true); setErr("");
     try { const j = await call({ action: "request", email }); setMsg(j.message || "If that email has a ProNext account, a code has been sent to it."); setStep("verify"); }
-    catch (e) { setErr(e.message); }
+    catch (e) { setErr(plainError(e)); }
     setBusy(false);
   };
 
@@ -17041,7 +17054,7 @@ function ForgotPassword({ onDone, initialEmail }) {
     if (password !== password2) { setErr("Passwords don't match"); return; }
     setBusy(true); setErr("");
     try { await call({ action: "verify", email, otp: otp.trim(), newPassword: password }); setStep("done"); }
-    catch (e) { setErr(e.message); }
+    catch (e) { setErr(plainError(e)); }
     setBusy(false);
   };
 
@@ -17096,7 +17109,7 @@ function AccountSetup({ token, onDone }) {
     return j;
   };
   React.useEffect(() => {
-    call({ action: "check" }).then((j) => { setInfo({ name: j.name || "", email: j.email || "" }); setState("form"); }, (e) => { setErr(e.message); setState("invalid"); });
+    call({ action: "check" }).then((j) => { setInfo({ name: j.name || "", email: j.email || "" }); setState("form"); }, (e) => { setErr(plainError(e)); setState("invalid"); });
   }, []); // eslint-disable-line
   const submit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -17105,7 +17118,7 @@ function AccountSetup({ token, onDone }) {
     if (password !== password2) { setErr("Passwords don't match"); return; }
     setBusy(true); setErr("");
     try { await call({ action: "set", password }); setState("done"); }
-    catch (e) { setErr(e.message); if (/expired|already been used|turned off/i.test(e.message)) setState("invalid"); }
+    catch (e) { setErr(plainError(e)); if (/expired|already been used|turned off/i.test(e.message)) setState("invalid"); }
     setBusy(false);
   };
   const first = (info.name || "").trim().split(/\s+/)[0];
