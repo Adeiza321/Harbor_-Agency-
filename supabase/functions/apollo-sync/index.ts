@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 
 // Apollo -> ProNext: replies, unsubscribes and bounces on the emails ProNext sent through Apollo
 // sequences, so a reply never sits unseen in Apollo.
@@ -446,6 +447,7 @@ Deno.serve(async (req: Request) => {
       const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: caller } = await admin.auth.getUser(jwt);
       if (!caller?.user) return json({ error: "Your session has ended. Sign in again." }, 401);
+      if (!(await passesTwoFactor(jwt))) return json({ error: MFA_ERROR }, 403);
       const { data: me } = await admin.from("profiles").select("role,status").eq("id", caller.user.id).single();
       if (!me || me.status !== "Active") return json({ error: "Your account isn't active" }, 403);
       if ((body.action === "tracking" || body.action === "preview") && me.role !== "admin") return json({ error: "Only admins can see email tracking" }, 403);

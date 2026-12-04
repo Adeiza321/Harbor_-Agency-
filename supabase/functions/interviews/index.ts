@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 import { GCal, authUrl, emailFromIdToken, exchangeCode, googleConfigured, revoke } from "./google.ts";
 import { Info, NOSHOW_TEXT, TZ_ABBR, PORTAL_BASE, cancelEmail, ics, inviteEmail, noShowEmail, reminderEmail } from "./mail.ts";
 import { loadBrand, sendBrevo } from "./brand.ts";
@@ -267,6 +268,7 @@ Deno.serve(async (req: Request) => {
     const token = (req.headers.get("Authorization") || "").replace("Bearer ", "");
     const { data: caller } = await admin.auth.getUser(token);
     if (!caller?.user) return json({ error: "Not signed in" }, 401);
+    if (!(await passesTwoFactor(token))) return json({ error: MFA_ERROR }, 403);
     const { data: me } = await admin.from("profiles").select("id,role,status,full_name").eq("id", caller.user.id).single();
     if (!me || me.status !== "Active") return json({ error: "Your account is not active" }, 403);
     const isStaff = me.role === "admin" || me.role === "recops";

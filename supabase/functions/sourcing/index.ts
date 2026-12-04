@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 import { recheckApollo } from "./musthaves.ts";
 import { stopClosedRoleSequences } from "./closed.ts";
 import { stepInactiveRecruiters } from "./accounts.ts";
@@ -357,6 +358,7 @@ async function handle(req: Request): Promise<Response> {
     const token = (req.headers.get("Authorization") || "").replace("Bearer ", "");
     const { data: caller } = await admin.auth.getUser(token);
     if (!caller?.user) return json({ error: "Your session has ended. Sign in again." }, 401);
+    if (!(await passesTwoFactor(token))) return json({ error: MFA_ERROR }, 403);
     const { data: me } = await admin.from("profiles").select("id,role,status,full_name,email").eq("id", caller.user.id).single();
     if (charged && me?.id) charged.userId = me.id;
     if (!me || me.status !== "Active") return json({ error: "Your account isn't active. Ask your admin." }, 403);

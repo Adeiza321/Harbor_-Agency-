@@ -54,8 +54,14 @@ Deno.serve(async (req: Request) => {
       if (given.length !== 6) return json({ error: "Enter the 6-digit code from the email." }, 400);
       if (!c.edit_otp_hash || !c.edit_otp_expires_at || Date.parse(c.edit_otp_expires_at) < Date.now()) return json({ error: "That code has expired. Ask for a new one." }, 400);
       if ((c.edit_otp_tries || 0) >= 5) return json({ error: "Too many wrong codes. Ask for a new one." }, 429);
+      // Claim one of the 5 tries first, only if the count is still what we read, so guesses sent
+      // at the same moment can't all slip past the limit.
+      const tries = c.edit_otp_tries || 0;
+      let claim = admin.from("candidates").update({ edit_otp_tries: tries + 1 }).eq("id", c.id).eq("edit_otp_hash", c.edit_otp_hash);
+      claim = c.edit_otp_tries == null ? claim.is("edit_otp_tries", null) : claim.eq("edit_otp_tries", tries);
+      const { data: claimed } = await claim.select("id").maybeSingle();
+      if (!claimed) return json({ error: "Too many tries at once. Wait a moment and try again." }, 429);
       if ((await hash(c.id + ":" + given)) !== c.edit_otp_hash) {
-        await admin.from("candidates").update({ edit_otp_tries: (c.edit_otp_tries || 0) + 1 }).eq("id", c.id);
         return json({ error: "That code isn't right. Check the email and try again." }, 400);
       }
       const session = hex(crypto.getRandomValues(new Uint8Array(24)).buffer);

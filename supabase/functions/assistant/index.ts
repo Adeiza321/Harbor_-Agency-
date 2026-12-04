@@ -1,5 +1,6 @@
 import { MEMORY_TOOLS, learnFromTurn, loadMemories, memoryPrompt, runMemoryTool } from "./memory.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 import { readAttachment } from "./attach.ts";
 import { buildDigest } from "./digest.ts";
 import { aiDownFrom, noteAiHealth } from "../sourcing/ai.ts";
@@ -850,6 +851,7 @@ Deno.serve(async (req: Request) => {
       const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: caller } = await admin.auth.getUser(jwt);
       if (!caller?.user) return json({ error: "Not signed in" }, 401);
+      if (!(await passesTwoFactor(jwt))) return json({ error: MFA_ERROR }, 403);
       ({ data: me } = await admin.from("profiles").select("id,full_name,role,status,ref_code").eq("id", caller.user.id).single());
       if (!me || me.status !== "Active") return json({ error: "Your account isn't active" }, 403);
       // Every lookup runs as the person, so row security applies.

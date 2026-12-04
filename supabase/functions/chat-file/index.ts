@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 
 // Files, pictures and voice messages in candidate <-> recruiter chats. Stored in the private `chat-files` bucket
 // at <link id>/<time>-<name>; nobody reads the bucket directly, only through here.
@@ -57,6 +58,7 @@ Deno.serve(async (req: Request) => {
       const jwt = (req.headers.get("Authorization") || "").replace("Bearer ", "");
       const { data: caller } = await admin.auth.getUser(jwt);
       if (!caller?.user) return json({ error: "Not signed in" }, 401);
+      if (!(await passesTwoFactor(jwt))) return json({ error: MFA_ERROR }, 403);
       const asUser = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: "Bearer " + jwt } } });
       const { data: ok } = await asUser.rpc("can_chat", { p_link_id: linkId });
       if (!ok) return json({ error: "You don't have access to this conversation" }, 403);
