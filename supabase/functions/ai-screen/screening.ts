@@ -96,11 +96,25 @@ export function capForInjection(score: number, verdict: string, gaps: string[], 
   return { score: Math.min(score, 75), verdict: top.includes(verdict) ? possible : verdict, gaps: g };
 }
 
+// Shortens AI text without cutting a sentence or word in half: it ends at the last full sentence
+// that fits (or the last whole word, with "…"). Limits are generous; the prompt asks for short text.
+export function clipText(v: unknown, n: number): string {
+  const t = String(v ?? "").replace(/\s+/g, " ").trim();
+  if (t.length <= n) return t;
+  const cut = t.slice(0, n);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "), cut.lastIndexOf("; "));
+  if (end >= n * 0.5) return cut.slice(0, end + 1).replace(/;$/, ".");
+  const sp = cut.lastIndexOf(" ");
+  return (sp > n * 0.5 ? cut.slice(0, sp) : cut.slice(0, n - 1)).replace(/[\s,;:(\-–—]+$/, "") + "…";
+}
+const clipList = (v: unknown, count: number, n: number) => (Array.isArray(v) ? v : []).slice(0, count).map((x) => clipText(x, n)).filter(Boolean);
+export { clipList };
+
 export const cleanReqs = (reqs: unknown) => (Array.isArray(reqs) ? reqs : []).slice(0, 25).map((r: any) => ({
-  requirement: String(r?.requirement || "").slice(0, 160),
+  requirement: clipText(r?.requirement, 240),
   type: String(r?.type || "").toLowerCase() === "must" ? "must" : "preferred",
   status: ["met", "partial", "not met"].includes(String(r?.status || "").toLowerCase()) ? String(r.status).toLowerCase() : "partial",
-  evidence: String(r?.evidence || "").slice(0, 240),
+  evidence: clipText(r?.evidence, 400),
 }));
 const REQS_SHAPE = `"requirements": [{"requirement": string, "type": "must" | "preferred", "status": "met" | "partial" | "not met", "evidence": string}]`;
 export { REQS_SHAPE };
@@ -343,19 +357,19 @@ export async function screenLink(admin: any, linkId: string, askAI: Ask, loadRes
     ? f
     : questions.length ? { state: "draft", questions: questions.map((q) => ({ q })) } : null;
 
-  let gaps = (Array.isArray(result.gaps) ? result.gaps : []).slice(0, 6).map((s: unknown) => String(s).slice(0, 160));
+  let gaps = clipList(result.gaps, 6, 240);
   const injected = injectionSign([resume?.kind === "text" ? resume.text : "", ...here.map((x) => x.a), ...elsewhere.map((x) => x.a)])
     || gaps.some((g: string) => /instructions aimed at the screener/i.test(g));
   if (injected) ({ score, verdict, gaps } = capForInjection(score, verdict, gaps));
   const ai = {
     stage: final ? "final" : "first",
-    summary: String(result.summary || "").slice(0, 1200),
-    strengths: (Array.isArray(result.strengths) ? result.strengths : []).slice(0, 6).map((s: unknown) => String(s).slice(0, 160)),
+    summary: clipText(result.summary, 1600),
+    strengths: clipList(result.strengths, 6, 240),
     gaps,
     score,
     verdict,
     ...(injected ? { flags: ["injection"] } : {}),
-    verdict_reason: String(result.verdict_reason || "").slice(0, 400),
+    verdict_reason: clipText(result.verdict_reason, 700),
     requirements: cleanReqs(result.requirements),
     usedResume: !!resume,
     answersUsed: here.length + elsewhere.length,
@@ -433,13 +447,13 @@ export async function reviewMatch(admin: any, candidateId: string, jobId: string
     company: job.client,
     fit: checked.score,
     verdict: softenReject(checked.verdict, answeredHere),
-    verdict_reason: String(result.verdict_reason || "").slice(0, 400),
-    summary: String(result.summary || "").slice(0, 1200),
+    verdict_reason: clipText(result.verdict_reason, 700),
+    summary: clipText(result.summary, 1600),
     requirements: cleanReqs(result.requirements),
     questions: (Array.isArray(result.questions) ? result.questions : []).slice(0, 6).map((x: any) => ({
       q: String(x?.q || "").slice(0, 300),
       already_answered: !!x?.already_answered,
-      answer: String(x?.answer || "").slice(0, 400),
+      answer: clipText(x?.answer, 600),
     })).filter((x: any) => x.q && !jobQs.some((j) => norm(j) === norm(x.q) || sameQuestion(j, x.q))),
     usedResume: !!resume,
     answersUsed: answered.length,

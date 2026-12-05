@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { prepareResume, findLinkedIn, normalizeLinkedIn, type ResumeInput } from "./resume.ts";
-import { screenLink, reviewMatch, benchFits, jobParallelTitles, parallelTitles, draftFollowups, dedupeQuestions, answersOn, cleanTitles, PARALLEL_RULE, RUBRIC, REQS_SHAPE, LOCKED_MSG, enforceChecklist } from "./screening.ts";
+import { screenLink, reviewMatch, benchFits, jobParallelTitles, parallelTitles, draftFollowups, dedupeQuestions, answersOn, cleanTitles, PARALLEL_RULE, RUBRIC, REQS_SHAPE, LOCKED_MSG, enforceChecklist, clipText } from "./screening.ts";
 import { lookupIndustries, industryText } from "./industry.ts";
 import { PROFILE_SHAPE, PROFILE_RULES, cleanProfile } from "./profile.ts";
 import { learnFromOutcome } from "./lessons.ts";
@@ -784,7 +784,7 @@ async function handle(req: Request): Promise<Response> {
       const qs = (Array.isArray(body.questions) ? body.questions : []).map((q: unknown) => String(q || "").trim()).filter(Boolean).slice(0, 8);
       const r = body.review && typeof body.review === "object" ? body.review : null;
       const ai: Record<string, unknown> = r ? {
-        stage: "first", summary: String(r.summary || "").slice(0, 1200), score: r.fit ?? null, verdict: r.verdict || "", verdict_reason: String(r.verdict_reason || "").slice(0, 400),
+        stage: "first", summary: clipText(r.summary, 1600), score: r.fit ?? null, verdict: r.verdict || "", verdict_reason: clipText(r.verdict_reason, 700),
         requirements: Array.isArray(r.requirements) ? r.requirements.slice(0, 25) : [], strengths: [], gaps: [], usedResume: !!r.usedResume, answersUsed: r.answersUsed || 0, updatedAt: new Date().toISOString(),
       } : {};
       if (qs.length) ai.followups = isStaff
@@ -898,7 +898,7 @@ async function handle(req: Request): Promise<Response> {
       const verdict = checked.verdict === "Not a fit" ? "Possible reject" : checked.verdict;
       const score = checked.score;
       await admin.from("candidates").update({
-        screening: { state: "checked_fit", jobId: job.id, verdict, score, reasoning: String(result.reasoning || "").slice(0, 800), checkedAt: new Date().toISOString() },
+        screening: { state: "checked_fit", jobId: job.id, verdict, score, reasoning: clipText(result.reasoning, 1400), checkedAt: new Date().toISOString() },
       }).eq("id", candidateId);
       return json({ ok: true, verdict, score, reasoning: result.reasoning || "" });
     }
