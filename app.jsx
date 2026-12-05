@@ -8313,6 +8313,57 @@ function RoleAI({ job, S, candidates, fits, onRoute }) {
     </div>
   );
 }
+// Lessons the AI learned from status updates on this role. Screening only uses approved ones:
+// Rec Ops and Admins approve or switch off each lesson here (recruiters can read them).
+const LESSON_KIND = { client_reject: "Client rejection", internal_reject: "Our rejection", progress: "Client moved forward" };
+function JobLessons({ job, S, toast }) {
+  const staff = S.role !== "recruiter";
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const load = () => S.sb("/rest/v1/screening_lessons?select=id,kind,lesson,look_for,active,reviewed_at,created_at&job_id=eq." + job.id + "&order=created_at.desc&limit=60")
+    .then((r) => setRows(r || []), () => setRows([]));
+  useEffect(() => { load(); }, [job.id]); // eslint-disable-line
+  if (!rows || !rows.length) return null;
+  const waiting = rows.filter((l) => !l.active && !l.reviewed_at);
+  const inUse = rows.filter((l) => l.active);
+  const review = (l, approve) => {
+    setBusy(l.id);
+    S.aiScreen("review_lesson", { id: l.id, approve })
+      .then((r) => { toast(approve ? "Lesson approved" + (r && r.rescreening ? ". Rescreening " + plural(r.rescreening, "candidate") + "." : ".") : "Lesson switched off"); load(); })
+      .catch((e) => S.error(plainError(e))).finally(() => setBusy(""));
+  };
+  const shown = showAll ? rows : [...waiting, ...inUse.filter((l) => !l.reviewed_at)];
+  return (
+    <Card>
+      <div className="text-sm font-semibold">Lessons from past candidates</div>
+      <div className="text-xs mt-1" style={{ color: C.ink2 }}>
+        {waiting.length ? plural(waiting.length, "lesson") + " waiting for review. " : ""}{plural(inUse.length, "lesson")} in use. AI screening only uses lessons a Rec Ops or Admin approved.
+      </div>
+      <div className="flex flex-col gap-2 mt-3">
+        {shown.map((l) => (
+          <div key={l.id} className="rounded-lg border p-2.5" style={{ borderColor: C.line }}>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <Pill tone="neutral">{LESSON_KIND[l.kind] || "Lesson"}</Pill>
+              {l.active ? <Pill tone="em">{l.reviewed_at ? "In use" : "In use, not reviewed"}</Pill> : l.reviewed_at ? <Pill tone="neutral">Switched off</Pill> : <Pill tone="warn">Waiting for review</Pill>}
+            </div>
+            <div className="text-sm mt-1.5">{l.lesson}</div>
+            {l.look_for && <div className="text-xs mt-1" style={{ color: C.ink2 }}>Look for: {l.look_for}</div>}
+            {staff && (
+              <div className="flex gap-2 mt-2 justify-end">
+                {(!l.active || !l.reviewed_at) && <Btn kind={l.active ? "ghost" : "primary"} disabled={busy === l.id} onClick={() => review(l, true)}>{l.active ? "Keep" : "Approve"}</Btn>}
+                {(l.active || !l.reviewed_at) && <Btn disabled={busy === l.id} onClick={() => review(l, false)}>Switch off</Btn>}
+              </div>
+            )}
+          </div>
+        ))}
+        {!shown.length && <div className="text-xs" style={{ color: C.ink3 }}>Nothing to review.</div>}
+      </div>
+      {rows.length > shown.length || showAll ? <button className="text-xs mt-2 underline" style={{ color: C.ink2 }} onClick={() => setShowAll(!showAll)}>{showAll ? "Show only lessons to review" : "Show all " + rows.length + " lessons"}</button> : null}
+    </Card>
+  );
+}
+
 function JobDetail({ job, S, toast, onBack, onPromote, onEdit, onDeleted, onAddCandidate }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [reasonOpen, setReasonOpen] = useState(false);
@@ -8618,6 +8669,7 @@ function JobDetail({ job, S, toast, onBack, onPromote, onEdit, onDeleted, onAddC
             </Card>
           )}
         {!job.leadRole && <JobCheckins job={job} S={S} toast={toast} />}
+        {!job.leadRole && <JobLessons job={job} S={S} toast={toast} />}
           {job.seo && (job.seo.keywords || []).length > 0 && (
             <Card><div><div className="text-xs mb-1.5" style={{ color: C.ink3 }}>Search keywords</div><div className="flex flex-wrap gap-1.5">{job.seo.keywords.map((k) => <Pill key={k} tone="neutral">{k}</Pill>)}</div></div></Card>
           )}
