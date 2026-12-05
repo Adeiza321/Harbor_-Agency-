@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { MFA_ERROR, passesTwoFactor } from "./mfa.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { prepareResume, findLinkedIn, normalizeLinkedIn, type ResumeInput } from "./resume.ts";
-import { screenLink, reviewMatch, benchFits, jobParallelTitles, parallelTitles, draftFollowups, dedupeQuestions, answersOn, cleanTitles, PARALLEL_RULE, RUBRIC, REQS_SHAPE, LOCKED_MSG, enforceChecklist, clipText } from "./screening.ts";
+import { screenLink, reviewMatch, benchFits, jobParallelTitles, parallelTitles, draftFollowups, dedupeQuestions, answersOn, cleanTitles, PARALLEL_RULE, RUBRIC, REQS_SHAPE, LOCKED_MSG, enforceChecklist, clipText, fitLengths } from "./screening.ts";
 import { lookupIndustries, industryText } from "./industry.ts";
 import { PROFILE_SHAPE, PROFILE_RULES, cleanProfile } from "./profile.ts";
 import { learnFromOutcome } from "./lessons.ts";
@@ -891,7 +891,7 @@ async function handle(req: Request): Promise<Response> {
         "Judge ONLY on the requirement checklist above, from the CV alone. Do not penalise for salary or availability — those aren't known yet. " +
         "'reasoning' is 2-3 sentences telling the recruiter whether this candidate is worth screening further for this specific role, and why.";
       const content = jobBlock(job) + "\n\nThe candidate's CV is included.";
-      const result = await askAI(system, content, resume, 1200);
+      const result = await fitLengths(askAI, await askAI(system, content, resume, 1200));
       const rawVerdict = ["Perfect fit", "Good fit", "Possible fit", "Not a fit"].includes(result.verdict) ? result.verdict : "Possible fit";
       const checked = enforceChecklist(result.requirements, clampScore(result.score), rawVerdict, "Perfect fit", "Possible fit", "Not a fit");
       // No screening answers exist yet, so a rejection is only ever "possible".
@@ -1040,7 +1040,7 @@ async function handle(req: Request): Promise<Response> {
         (material.count ? `\nAnswers to the job's screening questions:\n${material.text}\n` : "") +
         `\nAI screening questions sent:\n${questions.map((q: string, i: number) => `${i + 1}. ${q}`).join("\n") || "(none recorded)"}\n` +
         `Candidate's reply:\n${answerText}`;
-      const result = await askAI(system, content, resume, 2500);
+      const result = await fitLengths(askAI, await askAI(system, content, resume, 2500));
       const rawVerdict = ["Perfect fit", "Good fit", "Possible fit", "Not a fit"].includes(result.verdict) ? result.verdict : "Possible fit";
       const checked = enforceChecklist(result.requirements, clampScore(result.score), rawVerdict, "Perfect fit", "Possible fit", "Not a fit");
       const verdict = checked.verdict;
